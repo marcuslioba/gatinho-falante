@@ -1,0 +1,480 @@
+'use strict';
+const $ = s => document.querySelector(s);
+const cat = $('#cat'), mouth = $('#mouth'), msg = $('#msg');
+
+/* ================= estado salvo ================= */
+const KEY = 'gatinho-save-v2';
+const DEF = { food: 80, energy: 90, hygiene: 85, fun: 80, coins: 10, hats: ['none'], hat: 'none', voice: 1, last: Date.now() };
+let S = { ...DEF };
+try { const r = JSON.parse(localStorage.getItem(KEY)); if (r) S = { ...DEF, ...r }; } catch (e) {}
+const clamp = v => Math.max(0, Math.min(100, v));
+const save = () => { S.last = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+function decay(mins, f = 1) {
+  S.food = clamp(S.food - 2 * mins * f);
+  S.energy = clamp(S.energy - 1.2 * mins * f);
+  S.hygiene = clamp(S.hygiene - 1.5 * mins * f);
+  S.fun = clamp(S.fun - 2 * mins * f);
+}
+decay(Math.min(120, (Date.now() - S.last) / 60000), 0.5); // o tempo fora pesa metade
+
+/* ================= vozes ================= */
+const VOICES = [
+  { n: 'Fofinho', e: '🐭', rate: 1.6 },
+  { n: 'Normal', e: '🐱', rate: 1.3 },
+  { n: 'Grosso', e: '🐻', rate: 0.78 },
+  { n: 'Robô', e: '🤖', rate: 1.05, ring: 70 },
+];
+
+/* ================= variáveis ================= */
+let ctx, analyserOut, stream;
+let busy = false, talking = false, sleeping = false, started = false, bathing = false;
+let purr = null, msgTimer;
+
+/* ================= interface ================= */
+const mouthOpen = v => { mouth.style.transform = `scaleY(${0.12 + Math.min(1, v) * 1.5})`; };
+function say(t, ms = 2500) {
+  msg.textContent = t; msg.classList.add('on');
+  clearTimeout(msgTimer); msgTimer = setTimeout(() => msg.classList.remove('on'), ms);
+}
+const HUD = ['food', 'energy', 'hygiene', 'fun'];
+const NEED = { food: '🍗', energy: '😴', hygiene: '🛁', fun: '🎮' };
+function renderHud() {
+  HUD.forEach(k => {
+    const b = $('#b_' + k);
+    b.style.width = S[k] + '%';
+    b.style.background = `hsl(${S[k] * 1.2},80%,48%)`;
+  });
+  $('#coins').textContent = '🪙 ' + Math.floor(S.coins);
+  $('#voiceBtn').textContent = VOICES[S.voice].e;
+  $('#hat').textContent = S.hat === 'none' ? '' : S.hat;
+  const low = HUD.filter(k => S[k] < 30).sort((a, b) => S[a] - S[b])[0];
+  $('#thought').textContent = low && !sleeping ? '💭' + NEED[low] : '';
+}
+
+// boca acompanha o volume do que está tocando
+const tbuf = new Uint8Array(512);
+(function loop() {
+  if (talking && analyserOut) {
+    analyserOut.getByteTimeDomainData(tbuf);
+    let s = 0; for (let i = 0; i < tbuf.length; i++) { const x = (tbuf[i] - 128) / 128; s += x * x; }
+    mouthOpen(Math.sqrt(s / tbuf.length) * 5);
+  }
+  requestAnimationFrame(loop);
+})();
+
+/* ================= sons ================= */
+function endSound() { busy = false; talking = false; mouthOpen(0); }
+function sound(dur) { busy = true; talking = true; setTimeout(endSound, dur * 1000 + 80); }
+function noiseBuf() {
+  const b = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  return b;
+}
+function blip(f, d = 0.08, type = 'square', vol = 0.12) {
+  if (!ctx) return;
+  const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = type; o.frequency.value = f;
+  g.gain.setValueAtTime(vol, t); g.gain.linearRampToValueAtTime(0, t + d);
+  o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + d);
+}
+function meow(f = [450, 950, 600], dur = 0.6, q = 3) {
+  if (busy) return;
+  sound(dur);
+  const t = ctx.currentTime;
+  const o = ctx.createOscillator(); o.type = 'sawtooth';
+  o.frequency.setValueAtTime(f[0], t);
+  o.frequency.linearRampToValueAtTime(f[1], t + dur * 0.3);
+  o.frequency.linearRampToValueAtTime(f[2], t + dur);
+  const lfo = ctx.createOscillator(), lg = ctx.createGain();
+  lfo.frequency.value = 6; lg.gain.value = 12; lfo.connect(lg); lg.connect(o.frequency);
+  const fl = ctx.createBiquadFilter(); fl.type = 'bandpass'; fl.Q.value = q;
+  fl.frequency.setValueAtTime(f[0] * 2, t);
+  fl.frequency.linearRampToValueAtTime(f[1] * 2, t + dur * 0.3);
+  fl.frequency.linearRampToValueAtTime(f[2] * 1.7, t + dur);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(1.2, t + 0.05);
+  g.gain.linearRampToValueAtTime(0, t + dur);
+  o.connect(fl); fl.connect(g); g.connect(analyserOut);
+  o.start(t); lfo.start(t); o.stop(t + dur + 0.02); lfo.stop(t + dur + 0.02);
+}
+function laugh() {
+  if (busy) return;
+  sound(0.75);
+  const t = ctx.currentTime;
+  for (let i = 0; i < 5; i++) {
+    const s = t + i * 0.13;
+    const o = ctx.createOscillator(); o.type = 'sawtooth';
+    o.frequency.setValueAtTime(700 + i * 50, s);
+    o.frequency.linearRampToValueAtTime(900 + i * 50, s + 0.05);
+    o.frequency.linearRampToValueAtTime(650 + i * 40, s + 0.1);
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1500; f.Q.value = 2;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(1.1, s + 0.015); g.gain.linearRampToValueAtTime(0, s + 0.1);
+    o.connect(f); f.connect(g); g.connect(analyserOut); o.start(s); o.stop(s + 0.11);
+  }
+}
+function angry() {
+  if (busy) return;
+  const t = ctx.currentTime;
+  const n = ctx.createBufferSource(); n.buffer = noiseBuf();
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 3500;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.35, t); g.gain.linearRampToValueAtTime(0, t + 0.3);
+  n.connect(hp); hp.connect(g); g.connect(ctx.destination); n.start(t); n.stop(t + 0.3);
+  meow([800, 1250, 600], 0.4, 4);
+}
+function startPurr() {
+  if (purr || !ctx) return;
+  const src = ctx.createBufferSource(); src.buffer = noiseBuf(); src.loop = true;
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 230; bp.Q.value = 0.7;
+  const g = ctx.createGain(); g.gain.value = 0.12;
+  const l = ctx.createOscillator(), lg = ctx.createGain();
+  l.type = 'square'; l.frequency.value = 24; lg.gain.value = 0.12;
+  l.connect(lg); lg.connect(g.gain);
+  src.connect(bp); bp.connect(g); g.connect(ctx.destination);
+  src.start(); l.start();
+  cat.classList.add('happy');
+  const iv = setInterval(() => { S.fun = clamp(S.fun + 1.5); renderHud(); }, 500);
+  purr = { src, l, iv };
+}
+function stopPurr() {
+  if (!purr) return;
+  clearInterval(purr.iv);
+  try { purr.src.stop(); purr.l.stop(); } catch (e) {}
+  purr = null; cat.classList.remove('happy'); save();
+}
+
+/* ================= voz do gato ================= */
+function playVoice(ab) {
+  const v = VOICES[S.voice];
+  busy = true; talking = true;
+  const src = ctx.createBufferSource();
+  src.buffer = ab; src.playbackRate.value = v.rate;
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = v.rate < 1 ? 90 : 180;
+  const pk = ctx.createBiquadFilter(); pk.type = 'peaking'; pk.Q.value = 0.8; pk.gain.value = 5;
+  pk.frequency.value = v.rate < 1 ? 500 : 2800;
+  const cmp = ctx.createDynamicsCompressor(); cmp.threshold.value = -24; cmp.ratio.value = 6;
+  const g = ctx.createGain(); g.gain.value = 1.4;
+  src.connect(hp); hp.connect(pk);
+  let last = pk, ringOsc = null;
+  if (v.ring) {
+    const rg = ctx.createGain(); rg.gain.value = 0;
+    ringOsc = ctx.createOscillator(); ringOsc.frequency.value = v.ring;
+    ringOsc.connect(rg.gain); ringOsc.start();
+    pk.connect(rg); last = rg;
+  }
+  last.connect(cmp); cmp.connect(g); g.connect(analyserOut);
+  src.onended = () => { if (ringOsc) try { ringOsc.stop(); } catch (e) {} endSound(); };
+  src.start();
+}
+
+// limpa a gravação: corta silêncio, normaliza o volume e suaviza as pontas
+function finish(chunks) {
+  const len = chunks.reduce((n, c) => n + c.length, 0);
+  const all = new Float32Array(len);
+  let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
+  const sr = ctx.sampleRate, gate = 0.02;
+  let a = 0, b = len - 1;
+  while (a < len && Math.abs(all[a]) < gate) a++;
+  while (b > a && Math.abs(all[b]) < gate) b--;
+  a = Math.max(0, a - Math.floor(sr * 0.05));
+  b = Math.min(len - 1, b + Math.floor(sr * 0.12));
+  const n = b - a + 1;
+  if (n < sr * 0.2) return;
+  const out = all.slice(a, b + 1);
+  let peak = 0; for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(out[i]));
+  const gain = Math.min(10, 0.9 / (peak || 1));
+  const fade = Math.floor(sr * 0.01);
+  for (let i = 0; i < n; i++) {
+    let m = gain;
+    if (i < fade) m *= i / fade;
+    if (n - i < fade) m *= (n - i) / fade;
+    out[i] *= m;
+  }
+  const ab = ctx.createBuffer(1, n, sr);
+  ab.copyToChannel(out, 0);
+  playVoice(ab);
+}
+
+// escuta contínua com detecção de fala (tudo local, nada é enviado)
+function setupListening() {
+  const srcNode = ctx.createMediaStreamSource(stream);
+  const proc = ctx.createScriptProcessor(2048, 1, 1);
+  const mute = ctx.createGain(); mute.gain.value = 0;
+  srcNode.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
+  let pre = [], rec = null, lastLoud = 0, recStart = 0, noise = 0.01;
+
+  proc.onaudioprocess = e => {
+    const d = new Float32Array(e.inputBuffer.getChannelData(0));
+    if (busy || sleeping || purr || bathing) { rec = null; pre = []; cat.classList.remove('listen'); return; }
+    let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i];
+    const rms = Math.sqrt(s / d.length);
+    const thr = Math.max(0.035, noise * 3.5);
+    const now = performance.now();
+    if (!rec) {
+      if (rms < thr) noise = noise * 0.95 + rms * 0.05;
+      pre.push(d); if (pre.length > 4) pre.shift();
+      if (rms > thr) { rec = pre.slice(); pre = []; lastLoud = recStart = now; cat.classList.add('listen'); }
+    } else {
+      rec.push(d);
+      if (rms > thr) lastLoud = now;
+      if (now - lastLoud > 650 || now - recStart > 8000) {
+        const chunks = rec, dur = lastLoud - recStart;
+        rec = null; cat.classList.remove('listen');
+        if (dur > 250) finish(chunks);
+      }
+    }
+  };
+}
+
+/* ================= início ================= */
+async function start() {
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  await ctx.resume();
+  analyserOut = ctx.createAnalyser(); analyserOut.fftSize = 512;
+  analyserOut.connect(ctx.destination);
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    setupListening();
+    say('Fale alguma coisa! 🎤');
+  } catch (err) {
+    say('Sem microfone: só dá para brincar com toques 🐾', 5000);
+  }
+  started = true;
+  $('#start').classList.add('hide');
+  renderHud();
+  if (S.energy <= 0) sleepNow(true);
+}
+$('#startBtn').addEventListener('click', start);
+
+/* ================= toques no gato ================= */
+let down = null, acc = 0;
+cat.addEventListener('pointerdown', e => {
+  if (!started) return;
+  if (sleeping) { wake(); return; }
+  try { cat.setPointerCapture(e.pointerId); } catch (err) {}
+  const z = e.target.closest('[data-zone]');
+  const zone = z ? z.dataset.zone : 'body';
+  down = { x: e.clientX, y: e.clientY };
+  if (!bathing) react(zone, e.target);
+});
+cat.addEventListener('pointermove', e => {
+  if (!down) return;
+  const d = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+  down.x = e.clientX; down.y = e.clientY;
+  if (bathing) scrub(e, d);
+});
+const release = () => { down = null; stopPurr(); };
+cat.addEventListener('pointerup', release);
+cat.addEventListener('pointercancel', release);
+
+function react(zone, target) {
+  if (zone === 'head') {
+    cat.classList.add('poke'); setTimeout(() => cat.classList.remove('poke'), 350);
+    startPurr();
+  } else if (zone === 'belly') {
+    laugh(); flashHappy(); S.fun = clamp(S.fun + 3);
+  } else if (zone === 'tail') {
+    cat.classList.add('angry'); setTimeout(() => cat.classList.remove('angry'), 800);
+    angry();
+  } else if (zone === 'feet') {
+    const p = target.closest('.paw');
+    if (p) { p.classList.add('kick'); setTimeout(() => p.classList.remove('kick'), 400); }
+    meow([320, 480, 300], 0.3);
+  } else meow();
+  renderHud();
+}
+function flashHappy() {
+  if (purr) return;
+  cat.classList.add('happy'); setTimeout(() => { if (!purr) cat.classList.remove('happy'); }, 800);
+}
+
+/* ================= painéis ================= */
+const panel = $('#panel'), sheet = $('#sheet');
+panel.addEventListener('click', e => { if (e.target === panel) closePanel(); });
+const closePanel = () => panel.classList.remove('on');
+function openPanel(title, items) {
+  sheet.innerHTML = '';
+  const h = document.createElement('h2'); h.textContent = title;
+  const grid = document.createElement('div'); grid.className = 'grid';
+  items.forEach(it => {
+    const d = document.createElement('div');
+    d.className = 'item' + (it.on ? ' on' : '') + (it.dis ? ' dis' : '');
+    d.innerHTML = `<span>${it.e}</span>${it.n}<br>${it.sub || ''}`;
+    d.onclick = it.fn; grid.appendChild(d);
+  });
+  sheet.append(h, grid); panel.classList.add('on');
+}
+function guard() {
+  if (!started) return false;
+  if (sleeping) { say('Shhh... ele está dormindo 💤'); return false; }
+  return true;
+}
+
+/* ---- comida ---- */
+const FOODS = [
+  { e: '🥛', n: 'Leite', p: 0, food: 20 },
+  { e: '🐟', n: 'Peixe', p: 5, food: 35 },
+  { e: '🥩', n: 'Bife', p: 8, food: 45 },
+  { e: '🍰', n: 'Bolo', p: 10, food: 30, fun: 15 },
+];
+$('#feed').addEventListener('click', () => {
+  if (!guard()) return;
+  openPanel('Comida 🍽️', FOODS.map(f => ({
+    e: f.e, n: f.n, sub: f.p ? '🪙 ' + f.p : 'grátis', dis: S.coins < f.p, fn: () => eat(f),
+  })));
+});
+function eat(f) {
+  if (busy) return;
+  if (S.coins < f.p) return say('Faltam moedas 🪙');
+  if (S.food >= 98 && !f.fun) return say('Estou cheio! 🤰');
+  S.coins -= f.p; busy = true; closePanel(); renderHud();
+  const food = $('#food');
+  food.textContent = f.e;
+  food.animate([{ top: '-70px' }, { top: '38%' }], { duration: 700, easing: 'ease-in', fill: 'forwards' });
+  setTimeout(() => {
+    food.getAnimations().forEach(a => a.cancel());
+    let n = 0;
+    const iv = setInterval(() => {
+      mouthOpen(n % 2 ? 0.1 : 0.7); blip(300 + (n % 2) * 120, 0.06, 'triangle', 0.18);
+      if (++n > 7) {
+        clearInterval(iv); mouthOpen(0); busy = false;
+        S.food = clamp(S.food + f.food); S.fun = clamp(S.fun + (f.fun || 0));
+        say('Nham! Delícia 😻'); renderHud(); save();
+      }
+    }, 150);
+  }, 700);
+}
+
+/* ---- banho ---- */
+$('#bathBtn').addEventListener('click', () => {
+  if (!guard()) return;
+  if (bathing) { endBath(); return; }
+  if (S.hygiene >= 95) return say('Já está limpinho ✨');
+  bathing = true; cat.classList.add('bath');
+  $('#bathBtn').style.outline = '4px solid #4caf50';
+  say('Esfregue o gatinho com o dedo! 🫧', 4000);
+});
+function endBath() {
+  bathing = false; cat.classList.remove('bath');
+  $('#bathBtn').style.outline = ''; save();
+}
+function scrub(e, d) {
+  acc += d;
+  S.hygiene = clamp(S.hygiene + d / 25);
+  if (acc > 22) {
+    acc = 0;
+    const b = document.createElement('div');
+    b.className = 'fx'; b.textContent = Math.random() < 0.5 ? '🫧' : '✨';
+    b.style.left = (e.clientX - 12) + 'px'; b.style.top = (e.clientY - 12) + 'px';
+    document.body.appendChild(b); setTimeout(() => b.remove(), 1000);
+  }
+  if (S.hygiene >= 100) { endBath(); say('Limpinho e cheiroso! ✨'); S.fun = clamp(S.fun + 5); }
+  renderHud();
+}
+
+/* ---- loja de chapéus ---- */
+const HATS = [
+  { id: 'none', e: '🚫', n: 'Sem chapéu', p: 0 },
+  { id: '🎀', e: '🎀', n: 'Laço', p: 15 },
+  { id: '🎩', e: '🎩', n: 'Cartola', p: 20 },
+  { id: '🧢', e: '🧢', n: 'Boné', p: 25 },
+  { id: '🎓', e: '🎓', n: 'Formatura', p: 30 },
+  { id: '🤠', e: '🤠', n: 'Cowboy', p: 35 },
+  { id: '👑', e: '👑', n: 'Coroa', p: 50 },
+];
+function shop() {
+  openPanel('Loja de chapéus 🛍️  (🪙 ' + Math.floor(S.coins) + ')', HATS.map(h => {
+    const own = S.hats.includes(h.id);
+    return {
+      e: h.e, n: h.n, on: S.hat === h.id,
+      sub: own ? (S.hat === h.id ? 'usando' : 'usar') : '🪙 ' + h.p,
+      dis: !own && S.coins < h.p,
+      fn: () => {
+        if (!own) {
+          if (S.coins < h.p) return say('Faltam moedas 🪙');
+          S.coins -= h.p; S.hats.push(h.id);
+        }
+        S.hat = h.id; save(); renderHud(); shop(); blip(880, 0.1, 'triangle', 0.2);
+      },
+    };
+  }));
+}
+$('#shopBtn').addEventListener('click', () => { if (started) shop(); });
+
+/* ---- minigame ---- */
+$('#gameBtn').addEventListener('click', () => {
+  if (!guard()) return;
+  if (S.energy < 15) return say('Estou cansado demais 😴');
+  const g = $('#game'); g.classList.add('on');
+  let score = 0, left = 20;
+  const upd = () => { $('#gscore').textContent = '🐟 ' + score; $('#gtime').textContent = left; };
+  upd();
+  const spawn = () => {
+    const f = document.createElement('div');
+    const gold = Math.random() < 0.2;
+    f.className = 'fish'; f.textContent = gold ? '🐠' : '🐟';
+    f.style.left = (4 + Math.random() * 80) + '%';
+    f.style.animationDuration = (2 + Math.random() * 1.5) + 's';
+    f.addEventListener('pointerdown', () => { score += gold ? 2 : 1; blip(900 + score * 15, 0.08, 'triangle', 0.2); f.remove(); upd(); });
+    f.addEventListener('animationend', () => f.remove());
+    g.appendChild(f);
+  };
+  const sp = setInterval(spawn, 600);
+  const tm = setInterval(() => {
+    left--; upd();
+    if (left <= 0) {
+      clearInterval(sp); clearInterval(tm);
+      g.querySelectorAll('.fish').forEach(x => x.remove());
+      g.classList.remove('on');
+      S.coins += score; S.fun = clamp(S.fun + score * 3); S.energy = clamp(S.energy - 10);
+      say(`Você pescou ${score} 🪙!`); renderHud(); save();
+    }
+  }, 1000);
+});
+
+/* ---- voz ---- */
+$('#voiceBtn').addEventListener('click', () => {
+  if (!started) return;
+  S.voice = (S.voice + 1) % VOICES.length;
+  const v = VOICES[S.voice];
+  say(`Voz: ${v.n} ${v.e} — fale algo!`); renderHud(); save();
+});
+
+/* ---- sono ---- */
+function sleepNow(auto) {
+  sleeping = true; endBath(); stopPurr();
+  cat.classList.add('sleep'); $('#night').classList.add('on'); $('#sleepBtn').textContent = '☀️';
+  say(auto ? 'Estou exausto... zzz 💤' : 'Boa noite 💤'); renderHud();
+}
+function wake(auto) {
+  sleeping = false;
+  cat.classList.remove('sleep'); $('#night').classList.remove('on'); $('#sleepBtn').textContent = '😴';
+  say(auto ? 'Descansado! ☀️' : 'Bom dia! ☀️'); renderHud();
+}
+$('#sleepBtn').addEventListener('click', () => {
+  if (!started) return;
+  sleeping ? wake() : sleepNow();
+});
+
+/* ================= passagem do tempo ================= */
+setInterval(() => {
+  if (!started) return;
+  const m = 2 / 60;
+  if (sleeping) {
+    const e = S.energy; decay(m, 0.3); S.energy = clamp(e + 30 * m);
+    if (S.energy >= 100) wake(true);
+  } else {
+    decay(m);
+    if (S.energy <= 0) sleepNow(true);
+  }
+  renderHud(); save();
+}, 2000);
+
+document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+
+renderHud();
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
