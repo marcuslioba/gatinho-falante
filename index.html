@@ -7,11 +7,14 @@
 <title>Gatinho Falante</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Gatinho">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
-  html,body{height:100%;margin:0;overflow:hidden;font-family:system-ui,sans-serif;background:#f4d9b0}
+  html,body{height:100%;height:100dvh;margin:0;overflow:hidden;overscroll-behavior:none;touch-action:manipulation;-webkit-touch-callout:none;-webkit-user-select:none;font-family:system-ui,sans-serif;background:#f4d9b0}
   body{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:env(safe-area-inset-top) 16px calc(16px + env(safe-area-inset-bottom))}
   #room{position:fixed;inset:0;width:100%;height:100%;z-index:0}
   #stage,#bar{position:relative;z-index:1}
