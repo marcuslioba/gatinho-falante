@@ -4,9 +4,11 @@ const cat = $('#cat'), mouth = $('#mouth'), msg = $('#msg');
 
 /* ================= estado salvo ================= */
 const KEY = 'gatinho-save-v2';
-const DEF = { food: 80, energy: 90, hygiene: 85, fun: 80, coins: 10, hats: ['none'], hat: 'none', voice: 1, last: Date.now() };
+const DEF = { food: 80, energy: 90, hygiene: 85, fun: 80, coins: 10, hats: ['none'], hat: 'none', voice: 1, last: Date.now(),
+  xp: 0, level: 1, day: '', streak: 0, album: [], st: { talks: 0, meals: 0, baths: 0, games: 0, pets: 0 } };
 let S = { ...DEF };
 try { const r = JSON.parse(localStorage.getItem(KEY)); if (r) S = { ...DEF, ...r }; } catch (e) {}
+S.hats = [...S.hats]; S.album = [...S.album]; S.st = { ...DEF.st, ...S.st };
 const clamp = v => Math.max(0, Math.min(100, v));
 const save = () => { S.last = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 function decay(mins, f = 1) {
@@ -16,6 +18,96 @@ function decay(mins, f = 1) {
   S.fun = clamp(S.fun - 2 * mins * f);
 }
 decay(Math.min(120, (Date.now() - S.last) / 60000), 0.5); // o tempo fora pesa metade
+
+/* ================= efeitos ================= */
+function fx(e, x, y) {
+  const d = document.createElement('div');
+  d.className = 'fx'; d.textContent = e;
+  d.style.left = (x - 14) + 'px'; d.style.top = (y - 14) + 'px';
+  document.body.appendChild(d); setTimeout(() => d.remove(), 1000);
+}
+function confetti(n = 36) {
+  const em = ['🎉', '⭐', '✨', '🎊', '💖', '🌈'];
+  for (let i = 0; i < n; i++) {
+    const d = document.createElement('div');
+    d.className = 'conf'; d.textContent = em[i % em.length];
+    d.style.left = Math.random() * 95 + 'vw';
+    document.body.appendChild(d);
+    const a = d.animate([{ transform: 'translateY(0) rotate(0)', opacity: 1 },
+      { transform: `translateY(${105 + Math.random() * 10}vh) rotate(${Math.random() * 720 - 360}deg)`, opacity: 0.9 }],
+      { duration: 1600 + Math.random() * 1400, delay: Math.random() * 500, easing: 'ease-in' });
+    a.onfinish = () => d.remove();
+  }
+}
+
+/* ================= progressão ================= */
+const need = l => 25 + l * 15;
+const ALBUM = [
+  { id: 'talk1', e: '🗣️', n: 'Primeira conversa', h: 'Fale com ele', ok: () => S.st.talks >= 1 },
+  { id: 'talk25', e: '📣', n: 'Tagarela', h: 'Fale 25 vezes', ok: () => S.st.talks >= 25 },
+  { id: 'meal5', e: '🍽️', n: 'Barriguinha cheia', h: 'Dê 5 comidas', ok: () => S.st.meals >= 5 },
+  { id: 'bath3', e: '🛁', n: 'Cheirosinho', h: 'Dê 3 banhos', ok: () => S.st.baths >= 3 },
+  { id: 'game3', e: '🎈', n: 'Brincalhão', h: 'Jogue 3 vezes', ok: () => S.st.games >= 3 },
+  { id: 'pet30', e: '💕', n: 'Muito carinho', h: 'Faça 30 carinhos', ok: () => S.st.pets >= 30 },
+  { id: 'hat4', e: '👒', n: 'Estiloso', h: 'Tenha 3 chapéus', ok: () => S.hats.length >= 4 },
+  { id: 'streak3', e: '📅', n: 'Amigo de verdade', h: 'Volte 3 dias seguidos', ok: () => S.streak >= 3 },
+  { id: 'lv5', e: '🌟', n: 'Super gatinho', h: 'Chegue ao nível 5', ok: () => S.level >= 5 },
+];
+function checkAlbum() {
+  ALBUM.forEach(a => {
+    if (S.album.includes(a.id) || !a.ok()) return;
+    S.album.push(a.id); S.coins += 10; confetti(30);
+    setTimeout(() => say(`Figurinha nova! ${a.e} ${a.n}`, 3500), 600);
+  });
+}
+function addXp(n) {
+  S.xp += n;
+  while (S.xp >= need(S.level)) {
+    S.xp -= need(S.level); S.level++; S.coins += 5;
+    confetti(40); say(`⭐ Nível ${S.level}! +5 🪙`, 3500);
+  }
+  checkAlbum(); renderHud(); save();
+}
+const today = () => new Date().toDateString();
+const dailyReady = () => S.day !== today();
+function claimDaily() {
+  if (!dailyReady()) return;
+  S.streak = S.day === new Date(Date.now() - 864e5).toDateString() ? S.streak + 1 : 1;
+  S.day = today();
+  const r = 10 + 5 * Math.min(S.streak, 5);
+  S.coins += r; confetti(50); say(`🎁 +${r} 🪙  (${S.streak} dia${S.streak > 1 ? 's' : ''} seguido${S.streak > 1 ? 's' : ''})`, 3500);
+  addXp(10);
+}
+function progress() {
+  const box = document.createElement('div');
+  box.innerHTML = `<div class="lv">⭐ Nível ${S.level}<i><b style="width:${S.xp / need(S.level) * 100}%"></b></i></div>`;
+  if (dailyReady()) {
+    const b = document.createElement('button'); b.id = 'gift'; b.textContent = '🎁 Pegar presente do dia!';
+    b.onclick = () => { claimDaily(); progress(); }; box.appendChild(b);
+  } else {
+    const p = document.createElement('p'); p.className = 'sheetp';
+    p.textContent = `🔥 ${S.streak} dia${S.streak > 1 ? 's' : ''} seguido${S.streak > 1 ? 's' : ''}! Volte amanhã para outro presente.`;
+    box.appendChild(p);
+  }
+  openPanel('Meu gatinho 🐱', ALBUM.map(a => {
+    const u = S.album.includes(a.id);
+    return { e: u ? a.e : '❓', n: u ? a.n : a.h, sub: u ? '✔' : '', on: u, dis: !u, fn: () => {} };
+  }), box);
+}
+$('#starBtn').addEventListener('click', () => { if (started) progress(); });
+
+/* ================= céu da janela (hora real) ================= */
+function updateSky() {
+  const d = new Date(), h = d.getHours() + d.getMinutes() / 60;
+  let top = '#6ec6ff', bot = '#d4f1ff', night = 0, sunY = 160;
+  if ((h >= 17 && h < 19) || (h >= 5 && h < 7)) { top = '#ff9a6e'; bot = '#ffe2b0'; sunY = 262; }
+  else if (h >= 19 || h < 5) { top = '#0a1438'; bot = '#2b3f86'; night = 1; }
+  $('#skyTop').setAttribute('stop-color', top); $('#skyBot').setAttribute('stop-color', bot);
+  $('#sunC').setAttribute('cy', sunY); $('#sunC').style.opacity = night ? 0 : 1;
+  $('#moonG').style.opacity = night; $('#stars').style.opacity = night;
+  $('#clouds').style.opacity = night ? 0.12 : 0.95;
+}
+updateSky(); setInterval(updateSky, 60000);
 
 /* ================= vozes ================= */
 const VOICES = [
@@ -44,7 +136,12 @@ function renderHud() {
     b.style.width = S[k] + '%';
     b.style.background = `hsl(${S[k] * 1.2},80%,48%)`;
   });
-  $('#coins').textContent = '🪙 ' + Math.floor(S.coins);
+  const c = $('#coins');
+  c.textContent = `⭐ ${S.level}  🪙 ${Math.floor(S.coins)}`;
+  const pc = Math.round(S.xp / need(S.level) * 100);
+  c.style.background = `linear-gradient(90deg,#ffe58a ${pc}%,#fff ${pc}%)`;
+  $('#starBtn').classList.toggle('badge', dailyReady());
+  cat.classList.toggle('sad', !sleeping && HUD.some(k => S[k] < 25));
   $('#voiceBtn').textContent = VOICES[S.voice].e;
   $('#hat').textContent = S.hat === 'none' ? '' : S.hat;
   const low = HUD.filter(k => S[k] < 30).sort((a, b) => S[a] - S[b])[0];
@@ -135,7 +232,11 @@ function startPurr() {
   src.connect(bp); bp.connect(g); g.connect(ctx.destination);
   src.start(); l.start();
   cat.classList.add('happy');
-  const iv = setInterval(() => { S.fun = clamp(S.fun + 1.5); renderHud(); }, 500);
+  const iv = setInterval(() => {
+    S.fun = clamp(S.fun + 1.5); renderHud();
+    const r = cat.getBoundingClientRect();
+    fx('💖', r.left + r.width * (0.3 + Math.random() * 0.4), r.top + r.height * 0.2);
+  }, 500);
   purr = { src, l, iv };
 }
 function stopPurr() {
@@ -149,6 +250,7 @@ function stopPurr() {
 function playVoice(ab) {
   const v = VOICES[S.voice];
   busy = true; talking = true;
+  S.st.talks++; addXp(2);
   const src = ctx.createBufferSource();
   src.buffer = ab; src.playbackRate.value = v.rate;
   const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = v.rate < 1 ? 90 : 180;
@@ -245,6 +347,7 @@ async function start() {
   $('#start').classList.add('hide');
   renderHud();
   if (S.energy <= 0) sleepNow(true);
+  else if (dailyReady()) setTimeout(() => say('🎁 Tem um presente esperando! Toque na ⭐', 4500), 2500);
 }
 $('#startBtn').addEventListener('click', start);
 
@@ -272,9 +375,9 @@ cat.addEventListener('pointercancel', release);
 function react(zone, target) {
   if (zone === 'head') {
     cat.classList.add('poke'); setTimeout(() => cat.classList.remove('poke'), 350);
-    startPurr();
+    startPurr(); S.st.pets++; addXp(1);
   } else if (zone === 'belly') {
-    laugh(); flashHappy(); S.fun = clamp(S.fun + 3);
+    laugh(); flashHappy(); S.fun = clamp(S.fun + 3); S.st.pets++; addXp(1);
   } else if (zone === 'tail') {
     cat.classList.add('angry'); setTimeout(() => cat.classList.remove('angry'), 800);
     angry();
@@ -294,7 +397,7 @@ function flashHappy() {
 const panel = $('#panel'), sheet = $('#sheet');
 panel.addEventListener('click', e => { if (e.target === panel) closePanel(); });
 const closePanel = () => panel.classList.remove('on');
-function openPanel(title, items) {
+function openPanel(title, items, extra) {
   sheet.innerHTML = '';
   const h = document.createElement('h2'); h.textContent = title;
   const grid = document.createElement('div'); grid.className = 'grid';
@@ -304,7 +407,7 @@ function openPanel(title, items) {
     d.innerHTML = `<span>${it.e}</span>${it.n}<br>${it.sub || ''}`;
     d.onclick = it.fn; grid.appendChild(d);
   });
-  sheet.append(h, grid); panel.classList.add('on');
+  sheet.append(h); if (extra) sheet.append(extra); sheet.append(grid); panel.classList.add('on');
 }
 function guard() {
   if (!started) return false;
@@ -318,6 +421,8 @@ const FOODS = [
   { e: '🐟', n: 'Peixe', p: 5, food: 35 },
   { e: '🥩', n: 'Bife', p: 8, food: 45 },
   { e: '🍰', n: 'Bolo', p: 10, food: 30, fun: 15 },
+  { e: '🍣', n: 'Sushi', p: 12, food: 40, fun: 10 },
+  { e: '🍦', n: 'Sorvete', p: 12, food: 15, fun: 30 },
 ];
 $('#feed').addEventListener('click', () => {
   if (!guard()) return;
@@ -341,7 +446,7 @@ function eat(f) {
       if (++n > 7) {
         clearInterval(iv); mouthOpen(0); busy = false;
         S.food = clamp(S.food + f.food); S.fun = clamp(S.fun + (f.fun || 0));
-        say('Nham! Delícia 😻'); renderHud(); save();
+        say('Nham! Delícia 😻'); S.st.meals++; addXp(3);
       }
     }, 150);
   }, 700);
@@ -370,7 +475,7 @@ function scrub(e, d) {
     b.style.left = (e.clientX - 12) + 'px'; b.style.top = (e.clientY - 12) + 'px';
     document.body.appendChild(b); setTimeout(() => b.remove(), 1000);
   }
-  if (S.hygiene >= 100) { endBath(); say('Limpinho e cheiroso! ✨'); S.fun = clamp(S.fun + 5); }
+  if (S.hygiene >= 100) { endBath(); say('Limpinho e cheiroso! ✨'); S.fun = clamp(S.fun + 5); S.st.baths++; confetti(16); addXp(5); }
   renderHud();
 }
 
@@ -382,42 +487,58 @@ const HATS = [
   { id: '🧢', e: '🧢', n: 'Boné', p: 25 },
   { id: '🎓', e: '🎓', n: 'Formatura', p: 30 },
   { id: '🤠', e: '🤠', n: 'Cowboy', p: 35 },
-  { id: '👑', e: '👑', n: 'Coroa', p: 50 },
+  { id: '🌸', e: '🌸', n: 'Flor', p: 10 },
+  { id: '👒', e: '👒', n: 'Chapéu de sol', p: 20 },
+  { id: '🎧', e: '🎧', n: 'Fones', p: 40, lv: 2 },
+  { id: '👑', e: '👑', n: 'Coroa', p: 50, lv: 3 },
+  { id: '🦄', e: '🦄', n: 'Unicórnio', p: 60, lv: 5 },
 ];
 function shop() {
   openPanel('Loja de chapéus 🛍️  (🪙 ' + Math.floor(S.coins) + ')', HATS.map(h => {
-    const own = S.hats.includes(h.id);
+    const own = S.hats.includes(h.id), locked = !own && S.level < (h.lv || 1);
     return {
-      e: h.e, n: h.n, on: S.hat === h.id,
-      sub: own ? (S.hat === h.id ? 'usando' : 'usar') : '🪙 ' + h.p,
-      dis: !own && S.coins < h.p,
+      e: locked ? '🔒' : h.e, n: h.n, on: S.hat === h.id,
+      sub: locked ? '⭐ nível ' + h.lv : own ? (S.hat === h.id ? 'usando' : 'usar') : '🪙 ' + h.p,
+      dis: locked || (!own && S.coins < h.p),
       fn: () => {
+        if (locked) return say(`Chegue ao nível ${h.lv} ⭐`);
         if (!own) {
           if (S.coins < h.p) return say('Faltam moedas 🪙');
           S.coins -= h.p; S.hats.push(h.id);
         }
-        S.hat = h.id; save(); renderHud(); shop(); blip(880, 0.1, 'triangle', 0.2);
+        S.hat = h.id; save(); checkAlbum(); renderHud(); shop(); blip(880, 0.1, 'triangle', 0.2);
       },
     };
   }));
 }
 $('#shopBtn').addEventListener('click', () => { if (started) shop(); });
 
-/* ---- minigame ---- */
+/* ---- minigames ---- */
+const GAMES = [
+  { e: '🐟', n: 'Pescaria', a: '🐟', gold: '🐠', anim: 'fall', bg: 'linear-gradient(#6ec6ff,#1b6ca8)', tip: 'Toque nos peixes!' },
+  { e: '🎈', n: 'Balões', a: '🎈', gold: '🎁', anim: 'floatup', bg: 'linear-gradient(#ffd6f0,#8fc9ff)', tip: 'Estoure os balões!' },
+];
 $('#gameBtn').addEventListener('click', () => {
   if (!guard()) return;
   if (S.energy < 15) return say('Estou cansado demais 😴');
-  const g = $('#game'); g.classList.add('on');
+  openPanel('Brincar 🎮', GAMES.map(g => ({ e: g.e, n: g.n, sub: 'jogar', fn: () => { closePanel(); playGame(g); } })));
+});
+function playGame(G) {
+  const g = $('#game'); g.style.background = G.bg; $('#gtip').textContent = G.tip; g.classList.add('on');
   let score = 0, left = 20;
-  const upd = () => { $('#gscore').textContent = '🐟 ' + score; $('#gtime').textContent = left; };
+  const upd = () => { $('#gscore').textContent = G.a + ' ' + score; $('#gtime').textContent = left; };
   upd();
   const spawn = () => {
     const f = document.createElement('div');
     const gold = Math.random() < 0.2;
-    f.className = 'fish'; f.textContent = gold ? '🐠' : '🐟';
+    f.className = 'fish' + (G.anim === 'floatup' ? ' up' : ''); f.textContent = gold ? G.gold : G.a;
+    f.style.animationName = G.anim;
     f.style.left = (4 + Math.random() * 80) + '%';
     f.style.animationDuration = (2 + Math.random() * 1.5) + 's';
-    f.addEventListener('pointerdown', () => { score += gold ? 2 : 1; blip(900 + score * 15, 0.08, 'triangle', 0.2); f.remove(); upd(); });
+    f.addEventListener('pointerdown', e => {
+      score += gold ? 2 : 1; blip(900 + score * 15, 0.08, 'triangle', 0.2);
+      fx(gold ? '🌟' : '💥', e.clientX, e.clientY); f.remove(); upd();
+    });
     f.addEventListener('animationend', () => f.remove());
     g.appendChild(f);
   };
@@ -428,10 +549,28 @@ $('#gameBtn').addEventListener('click', () => {
       clearInterval(sp); clearInterval(tm);
       g.querySelectorAll('.fish').forEach(x => x.remove());
       g.classList.remove('on');
-      S.coins += score; S.fun = clamp(S.fun + score * 3); S.energy = clamp(S.energy - 10);
-      say(`Você pescou ${score} 🪙!`); renderHud(); save();
+      S.coins += score; S.fun = clamp(S.fun + score * 3); S.energy = clamp(S.energy - 10); S.st.games++;
+      if (score >= 15) confetti(40);
+      say(`Você ganhou ${score} 🪙!`); addXp(Math.max(3, score >> 1));
     }
   }, 1000);
+}
+
+/* ---- novelo de lã ---- */
+const yarn = $('#yarn');
+yarn.addEventListener('pointerdown', e => {
+  e.stopPropagation();
+  if (!guard() || yarn.dataset.r) return;
+  yarn.dataset.r = 1;
+  const dx = Math.min(innerWidth * 0.6, 240);
+  cat.classList.add('listen');
+  [0, 300, 600, 900, 1200].forEach((t, i) => setTimeout(() => blip(500 + i * 90, 0.07, 'triangle', 0.15), t));
+  const an = yarn.animate([{ transform: 'translateX(0) rotate(0)' }, { transform: `translateX(${dx}px) rotate(540deg)` }, { transform: 'translateX(0) rotate(1080deg)' }],
+    { duration: 1800, easing: 'ease-in-out' });
+  an.onfinish = () => {
+    delete yarn.dataset.r; cat.classList.remove('listen');
+    S.fun = clamp(S.fun + 8); fx('😸', innerWidth / 2, innerHeight * 0.35); laugh(); addXp(1);
+  };
 });
 
 /* ---- voz ---- */

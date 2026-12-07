@@ -37,8 +37,8 @@
   @keyframes tail{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(10deg)}}
   @keyframes breathe{0%,100%{transform:scale(1,1)}50%{transform:scale(1.015,1.025)}}
   @keyframes zzz{0%{transform:translateY(8px);opacity:0}50%{opacity:1}100%{transform:translateY(-14px);opacity:0}}
-  #bar{display:flex;gap:7px;margin-top:8px;z-index:3}
-  button.act{font-size:25px;width:50px;height:50px;padding:0;border-radius:50%;border:3px solid #fff;background:linear-gradient(#ffd98a,#ffb347);box-shadow:0 5px 0 #c97a14,0 8px 14px rgba(0,0,0,.25);cursor:pointer}
+  #bar{display:flex;flex-wrap:wrap;justify-content:center;gap:10px 9px;margin-top:8px;z-index:3;max-width:310px}
+  button.act{position:relative;font-size:30px;width:64px;height:64px;padding:0;border-radius:50%;border:3px solid #fff;background:linear-gradient(#ffd98a,#ffb347);box-shadow:0 5px 0 #c97a14,0 8px 14px rgba(0,0,0,.25);cursor:pointer}
   button.act:active{transform:translateY(4px);box-shadow:0 1px 0 #c97a14}
   #msg{position:fixed;z-index:3;top:calc(58px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:#fff;padding:9px 18px;border-radius:22px;font-size:15px;font-weight:600;color:#4a2c00;box-shadow:0 3px 10px rgba(0,0,0,.2);opacity:0;transition:opacity .3s;pointer-events:none;max-width:90vw;text-align:center}
   #msg.on{opacity:1}
@@ -53,15 +53,24 @@
   .stat i{flex:1;height:8px;background:#0002;border-radius:4px;overflow:hidden;display:block}
   .stat b{display:block;height:100%;width:50%;border-radius:4px;transition:width .4s,background .4s}
   #coins{background:#fff;border-radius:14px;padding:4px 10px;font-weight:700;font-size:14px;color:#6b4300;box-shadow:0 2px 4px rgba(0,0,0,.12);white-space:nowrap}
+  button.act.badge::after{content:'🎁';position:absolute;top:-10px;right:-8px;font-size:22px;animation:bob 1s ease-in-out infinite}
+  #yarn{position:absolute;z-index:2;left:2px;bottom:4px;font-size:46px;line-height:1;cursor:pointer;touch-action:manipulation;filter:drop-shadow(0 3px 2px rgba(0,0,0,.25))}
+  .lv{font-weight:700;color:#5a3500;margin-bottom:10px;display:flex;align-items:center;gap:10px}
+  .lv i{flex:1;height:12px;background:#0002;border-radius:6px;overflow:hidden;display:block}
+  .lv b{display:block;height:100%;background:linear-gradient(90deg,#ffd54a,#ffb347);border-radius:6px}
+  #gift{display:block;width:100%;font-size:20px;font-weight:700;padding:16px;margin-bottom:12px;border:3px solid #fff;border-radius:18px;background:linear-gradient(#ffd98a,#ffb347);color:#3a2200;box-shadow:0 5px 0 #c97a14;cursor:pointer;animation:bob 1.2s ease-in-out infinite}
+  .sheetp{margin:0 0 12px;color:#7a5200;font-size:14px}
   #thought{position:fixed;z-index:3;left:60%;top:24%;font-size:30px;background:#fff;border-radius:22px;padding:4px 14px;box-shadow:0 3px 8px rgba(0,0,0,.2);animation:bob 1.6s ease-in-out infinite}
   #thought:empty{display:none}
   @keyframes bob{50%{transform:translateY(-6px)}}
   #night{position:fixed;inset:0;z-index:2;background:#0a1030;opacity:0;pointer-events:none;transition:opacity 1s}
   #night.on{opacity:.55}
-  .fx{position:fixed;z-index:4;pointer-events:none;font-size:26px;animation:rise 1s forwards}
+  .fx{position:fixed;z-index:10;pointer-events:none;font-size:26px;animation:rise 1s forwards}
   @keyframes rise{to{transform:translateY(-60px) scale(1.4);opacity:0}}
 
   /* reações do gato */
+  #cat.sad .lid{animation:none;transform:scaleY(.3)}
+  #cat.sad #tail{animation-duration:6s}
   #cat.happy .lid{animation:none;transform:scaleY(.55)}
   #cat.angry #tail{animation-duration:.2s}
   #cat.angry #head{animation:shake .4s}
@@ -88,7 +97,10 @@
   #ghud{position:absolute;top:calc(12px + env(safe-area-inset-top));left:0;right:0;display:flex;justify-content:space-around;color:#fff;font-size:22px;font-weight:700}
   #gtip{position:absolute;bottom:40px;left:0;right:0;text-align:center;color:#fff;font-weight:600}
   .fish{position:absolute;top:-60px;font-size:48px;animation:fall linear forwards;touch-action:manipulation;cursor:pointer}
+  .fish.up{top:auto;bottom:-70px}
   @keyframes fall{to{transform:translateY(115vh)}}
+  @keyframes floatup{to{transform:translateY(-115vh)}}
+  .conf{position:fixed;z-index:11;top:-30px;font-size:28px;pointer-events:none}
 </style>
 </head>
 <body>
@@ -112,7 +124,7 @@
   <defs>
     <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe9c9"/><stop offset="1" stop-color="#f7c98f"/></linearGradient>
     <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b9763e"/><stop offset="1" stop-color="#8a5328"/></linearGradient>
-    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6ec6ff"/><stop offset="1" stop-color="#d4f1ff"/></linearGradient>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop id="skyTop" offset="0" stop-color="#6ec6ff"/><stop id="skyBot" offset="1" stop-color="#d4f1ff"/></linearGradient>
     <radialGradient id="sun"><stop offset="0" stop-color="#fff7b0"/><stop offset="1" stop-color="#ffd54a"/></radialGradient>
     <radialGradient id="rug" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ff8c7a"/><stop offset=".7" stop-color="#e85f6c"/><stop offset="1" stop-color="#c63f55"/></radialGradient>
     <radialGradient id="glow" cx="50%" cy="0%" r="90%"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
@@ -122,8 +134,10 @@
   <!-- janela -->
   <rect x="82" y="92" width="236" height="236" rx="14" fill="#fff"/>
   <rect x="94" y="104" width="212" height="212" rx="8" fill="url(#sky)"/>
-  <circle cx="250" cy="160" r="26" fill="url(#sun)"/>
-  <g fill="#fff" opacity=".95"><ellipse cx="140" cy="200" rx="34" ry="13"/><ellipse cx="162" cy="190" rx="22" ry="12"/><ellipse cx="260" cy="262" rx="30" ry="11"/><ellipse cx="280" cy="254" rx="18" ry="10"/></g>
+  <circle id="sunC" cx="250" cy="160" r="26" fill="url(#sun)" style="transition:all 1s"/>
+  <g id="moonG" style="opacity:0;transition:opacity 1s"><circle cx="250" cy="160" r="24" fill="#fffbe0"/><circle cx="242" cy="153" r="5" fill="#ece4b4"/><circle cx="258" cy="168" r="4" fill="#ece4b4"/><circle cx="256" cy="150" r="3" fill="#ece4b4"/></g>
+  <g id="stars" fill="#fff" style="opacity:0;transition:opacity 1s"><circle cx="120" cy="130" r="2"/><circle cx="160" cy="165" r="1.6"/><circle cx="200" cy="125" r="2.2"/><circle cx="130" cy="230" r="1.8"/><circle cx="290" cy="215" r="2"/><circle cx="175" cy="250" r="1.6"/><circle cx="280" cy="125" r="1.6"/></g>
+  <g id="clouds" fill="#fff" style="transition:opacity 1s"><ellipse cx="140" cy="200" rx="34" ry="13"/><ellipse cx="162" cy="190" rx="22" ry="12"/><ellipse cx="260" cy="262" rx="30" ry="11"/><ellipse cx="280" cy="254" rx="18" ry="10"/></g>
   <path d="M94 290 Q150 262 200 284 T306 276 V316 H94Z" fill="#7bcf6a"/>
   <rect x="196" y="104" width="8" height="212" fill="#fff"/><rect x="94" y="206" width="212" height="8" fill="#fff"/>
   <path d="M94 104 L306 316 L306 104Z" fill="url(#glow)" opacity=".5"/>
@@ -144,6 +158,7 @@
 </svg>
 
 <div id="stage">
+<div id="yarn" aria-label="Novelo de lã">🧶</div>
 <svg id="cat" viewBox="0 0 300 340" xmlns="http://www.w3.org/2000/svg" aria-label="Gatinho">
   <defs>
     <radialGradient id="fur" cx="50%" cy="30%" r="80%"><stop offset="0" stop-color="#ffc766"/><stop offset=".55" stop-color="#f6a232"/><stop offset="1" stop-color="#d87818"/></radialGradient>
@@ -245,6 +260,7 @@
   <button class="act" id="shopBtn" title="Loja" aria-label="Loja">🛍️</button>
   <button class="act" id="voiceBtn" title="Voz" aria-label="Trocar voz">🐱</button>
   <button class="act" id="sleepBtn" title="Dormir" aria-label="Dormir">😴</button>
+  <button class="act" id="starBtn" title="Meu gatinho" aria-label="Meu gatinho">⭐</button>
 </div>
 
 <script src="app.js"></script>
