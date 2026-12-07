@@ -426,19 +426,78 @@ function react(zone, target) {
   } else if (zone === 'belly') {
     laugh(); flashHappy(); S.fun = clamp(S.fun + 3); S.st.pets++; addXp(1);
   } else if (zone === 'tail') {
+    const n = streak('tail', 5000);
     cat.classList.add('angry'); setTimeout(() => cat.classList.remove('angry'), 800);
     angry();
+    if (n >= 2) { cat.classList.add('huff'); setTimeout(() => cat.classList.remove('huff'), 1500); const r = cat.getBoundingClientRect(); fx('💢', r.left + r.width * 0.75, r.top + r.height * 0.45); }
+    if (n === 2) say('Ele não gostou! 😾', 2000);
+    if (n >= 4) say('Chega! Faça carinho na cabeça 💕', 2500);
   } else if (zone === 'feet') {
     const p = target.closest('.paw');
     if (p) { p.classList.add('kick'); setTimeout(() => p.classList.remove('kick'), 400); }
-    meow([320, 480, 300], 0.3);
+    if (streak('feet', 1600) >= 3) { laugh(); flashHappy(); say('Cócegas! 😆', 1800); S.fun = clamp(S.fun + 3); addXp(1); }
+    else meow([320, 480, 300], 0.3);
   } else meow();
   renderHud();
+}
+const hits = {};
+function streak(k, win) { // quantos toques seguidos dentro da janela de tempo
+  const now = performance.now();
+  hits[k] = (hits[k] || []).filter(t => now - t < win); hits[k].push(now);
+  return hits[k].length;
 }
 function flashHappy() {
   if (purr) return;
   cat.classList.add('happy'); setTimeout(() => { if (!purr) cat.classList.remove('happy'); }, 800);
 }
+
+/* ================= reações e ócio ================= */
+const flash = (c, ms) => { cat.classList.add(c); setTimeout(() => cat.classList.remove(c), ms); };
+function noiseBurst(dur, f, vol = 0.3) {
+  const t = ctx.currentTime, n = ctx.createBufferSource(); n.buffer = noiseBuf();
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = 0.8;
+  const g = ctx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.linearRampToValueAtTime(0, t + dur);
+  n.connect(bp); bp.connect(g); g.connect(analyserOut); n.start(t); n.stop(t + dur);
+}
+const REACT = {
+  yawn() { flash('yawn', 1600); meow([320, 430, 230], 1.3, 2); },
+  sneeze() { flash('sneeze', 550); noiseBurst(0.14, 2500, 0.5); setTimeout(() => meow([700, 1100, 500], 0.25, 4), 150); const r = cat.getBoundingClientRect(); fx('🤧', r.left + r.width * 0.5, r.top + r.height * 0.15); },
+  trip() { flash('trip', 900); meow([520, 300, 180], 0.5, 3); const r = cat.getBoundingClientRect(); fx('💫', r.left + r.width * 0.5, r.top + r.height * 0.25); },
+  look() { flash('look', 2400); },
+  burp() {
+    if (busy) return; sound(0.4);
+    const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(), l = ctx.createOscillator(), lg = ctx.createGain();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(130, t); o.frequency.linearRampToValueAtTime(60, t + 0.4);
+    l.frequency.value = 38; lg.gain.value = 25; l.connect(lg); lg.connect(o.frequency);
+    g.gain.setValueAtTime(0.9, t); g.gain.linearRampToValueAtTime(0, t + 0.4);
+    o.connect(g); g.connect(analyserOut); o.start(t); l.start(t); o.stop(t + 0.42); l.stop(t + 0.42);
+    const r = cat.getBoundingClientRect(); fx('💨', r.left + r.width * 0.5, r.top + r.height * 0.55); say('Opa! 🫢', 1500);
+  },
+};
+// os olhos seguem o dedo
+const pupils = [...cat.querySelectorAll('.pupil')]; let eyeT;
+document.addEventListener('pointermove', e => lookAt(e.clientX, e.clientY));
+document.addEventListener('pointerdown', e => lookAt(e.clientX, e.clientY));
+function lookAt(x, y) {
+  if (!started || sleeping) return;
+  const r = cat.getBoundingClientRect(), dx = x - (r.left + r.width / 2), dy = y - (r.top + r.height * 0.4);
+  const k = Math.min(1, Math.hypot(dx, dy) / 150), a = Math.atan2(dy, dx);
+  const tx = Math.cos(a) * 7 * k, ty = Math.sin(a) * 6 * k;
+  pupils.forEach(p => { p.style.transform = `translate(${tx}px,${ty}px)`; });
+  clearTimeout(eyeT); eyeT = setTimeout(() => pupils.forEach(p => { p.style.transform = ''; }), 2500);
+}
+// de vez em quando o gatinho faz alguma coisa sozinho
+let nextIdle = performance.now() + 8000;
+setInterval(() => {
+  const now = performance.now();
+  if (!started || now < nextIdle) return;
+  nextIdle = now + 9000 + Math.random() * 9000;
+  if (busy || sleeping || bathing || purr || playing || panel.classList.contains('on') || document.hidden) return;
+  const pool = ['look', 'look', 'trip', 'sneeze', 'yawn'];
+  if (S.energy < 35) pool.push('yawn', 'yawn', 'yawn');
+  if (S.hygiene < 30) pool.push('sneeze', 'sneeze', 'sneeze');
+  REACT[pool[Math.floor(Math.random() * pool.length)]]();
+}, 1000);
 
 /* ================= painéis ================= */
 const panel = $('#panel'), sheet = $('#sheet');
@@ -494,6 +553,7 @@ function eat(f) {
         clearInterval(iv); mouthOpen(0); busy = false;
         S.food = clamp(S.food + f.food); S.fun = clamp(S.fun + (f.fun || 0));
         say('Nham! Delícia 😻'); S.st.meals++; addXp(3);
+        if (Math.random() < 0.3) setTimeout(REACT.burp, 900);
       }
     }, 150);
   }, 700);

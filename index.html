@@ -85,6 +85,18 @@
   .paw.kick{animation:kick .4s}
   @keyframes kick{50%{transform:translateY(-20px) rotate(-12deg)}}
   #cat.bath{cursor:grab}
+  #cat .pupil{transition:transform .25s}
+  #cat{transform-origin:50% 100%}
+  #cat.sneeze #head{animation:sneeze .55s}
+  #cat.trip{animation:trip .9s}
+  #cat.yawn #head{animation:yawn 1.6s}
+  #cat.look #head{animation:look 2.4s}
+  #cat.huff #tail{animation-duration:.15s}
+  @keyframes sneeze{30%{transform:translateY(-10px) rotate(-3deg)}55%{transform:translateY(12px) scale(1.04,.94)}}
+  @keyframes trip{30%{transform:rotate(-8deg) translateX(-12px)}60%{transform:rotate(6deg) translateY(10px) scale(1.03,.95)}}
+  @keyframes yawn{25%,70%{transform:translateY(-7px) rotate(-2deg)}}
+  @keyframes look{20%{transform:rotate(-4deg)}50%{transform:rotate(4deg)}80%{transform:rotate(-2deg)}}
+  @media (prefers-reduced-motion:reduce){#cat.trip,#cat.sneeze #head,#cat.look #head{animation:none}.conf{display:none}}
 
   /* painéis */
   #panel{position:fixed;inset:0;z-index:8;background:rgba(40,20,0,.5);display:none;align-items:flex-end;justify-content:center}
