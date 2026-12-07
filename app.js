@@ -120,6 +120,7 @@ const VOICES = [
 /* ================= variáveis ================= */
 let ctx, analyserOut, stream;
 let busy = false, talking = false, sleeping = false, started = false, bathing = false;
+let playing = false, deafUntil = 0, voiceTimer; // playing: minijogo/novelo; deafUntil: anti-eco
 let purr = null, msgTimer;
 
 /* ================= interface ================= */
@@ -160,7 +161,12 @@ const tbuf = new Uint8Array(512);
 })();
 
 /* ================= sons ================= */
-function endSound() { busy = false; talking = false; mouthOpen(0); }
+function endSound() {
+  clearTimeout(voiceTimer);
+  busy = false; talking = false; mouthOpen(0);
+  // espera o eco/latência (fone, bluetooth) acabar antes de voltar a ouvir
+  deafUntil = performance.now() + 450 + (ctx && ctx.outputLatency ? ctx.outputLatency * 1000 : 0);
+}
 function sound(dur) { busy = true; talking = true; setTimeout(endSound, dur * 1000 + 80); }
 function noiseBuf() {
   const b = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate), d = b.getChannelData(0);
@@ -267,7 +273,10 @@ function playVoice(ab) {
     pk.connect(rg); last = rg;
   }
   last.connect(cmp); cmp.connect(g); g.connect(analyserOut);
-  src.onended = () => { if (ringOsc) try { ringOsc.stop(); } catch (e) {} endSound(); };
+  const stop = () => { if (ringOsc) try { ringOsc.stop(); ringOsc = null; } catch (e) {} endSound(); };
+  src.onended = stop;
+  // se o áudio for interrompido (ligação, tela bloqueada) o onended pode nunca vir
+  voiceTimer = setTimeout(stop, ab.duration / v.rate * 1000 + 1500);
   src.start();
 }
 
@@ -286,7 +295,7 @@ function finish(chunks) {
   if (n < sr * 0.2) return;
   const out = all.slice(a, b + 1);
   let peak = 0; for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(out[i]));
-  const gain = Math.min(10, 0.9 / (peak || 1));
+  const gain = Math.min(6, 0.9 / (peak || 1));
   const fade = Math.floor(sr * 0.01);
   for (let i = 0; i < n; i++) {
     let m = gain;
@@ -300,23 +309,26 @@ function finish(chunks) {
 }
 
 // escuta contínua com detecção de fala (tudo local, nada é enviado)
-function setupListening() {
+const WORKLET = `class Cap extends AudioWorkletProcessor {
+  process(i) { const c = i[0] && i[0][0]; if (c) this.port.postMessage(c.slice()); return true; }
+}
+registerProcessor('cap', Cap);`;
+async function setupListening() {
   const srcNode = ctx.createMediaStreamSource(stream);
-  const proc = ctx.createScriptProcessor(2048, 1, 1);
-  const mute = ctx.createGain(); mute.gain.value = 0;
-  srcNode.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
-  let pre = [], rec = null, lastLoud = 0, recStart = 0, noise = 0.01;
+  const mute = ctx.createGain(); mute.gain.value = 0; mute.connect(ctx.destination);
+  let pre = [], rec = null, lastLoud = 0, recStart = 0, noise = 0.01, acc = [];
 
-  proc.onaudioprocess = e => {
-    const d = new Float32Array(e.inputBuffer.getChannelData(0));
-    if (busy || sleeping || purr || bathing) { rec = null; pre = []; cat.classList.remove('listen'); return; }
+  const onChunk = d => {
+    if (busy || sleeping || purr || bathing || playing || performance.now() < deafUntil) {
+      rec = null; pre = []; cat.classList.remove('listen'); return;
+    }
     let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i];
     const rms = Math.sqrt(s / d.length);
     const thr = Math.max(0.035, noise * 3.5);
     const now = performance.now();
     if (!rec) {
       if (rms < thr) noise = noise * 0.95 + rms * 0.05;
-      pre.push(d); if (pre.length > 4) pre.shift();
+      pre.push(d); if (pre.length > 12) pre.shift();
       if (rms > thr) { rec = pre.slice(); pre = []; lastLoud = recStart = now; cat.classList.add('listen'); }
     } else {
       rec.push(d);
@@ -328,27 +340,62 @@ function setupListening() {
       }
     }
   };
+  // o worklet entrega blocos de 128 amostras; juntamos em ~2048 como antes
+  const feed = c => { acc.push(c); if (acc.length >= 16) { const d = new Float32Array(acc.length * 128); acc.forEach((x, i) => d.set(x, i * 128)); acc = []; onChunk(d); } };
+
+  try {
+    if (!ctx.audioWorklet) throw 0;
+    const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
+    await ctx.audioWorklet.addModule(url); URL.revokeObjectURL(url);
+    const node = new AudioWorkletNode(ctx, 'cap');
+    node.port.onmessage = e => feed(e.data);
+    srcNode.connect(node); node.connect(mute);
+  } catch (e) { // navegadores sem AudioWorklet
+    const proc = ctx.createScriptProcessor(2048, 1, 1);
+    srcNode.connect(proc); proc.connect(mute);
+    proc.onaudioprocess = e => onChunk(new Float32Array(e.inputBuffer.getChannelData(0)));
+  }
 }
 
+/* ================= instalar o app ================= */
+let installEv = null;
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEv = e; if (!standalone) $('#installBtn').hidden = false; });
+window.addEventListener('appinstalled', () => { $('#installBtn').hidden = true; installEv = null; });
+$('#installBtn').addEventListener('click', async () => {
+  if (!installEv) return;
+  installEv.prompt(); await installEv.userChoice.catch(() => {}); installEv = null; $('#installBtn').hidden = true;
+});
+if (!standalone && /iphone|ipad|ipod/i.test(navigator.userAgent)) $('#iosTip').hidden = false;
+
 /* ================= início ================= */
+async function openMic() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    await setupListening();
+    $('#micBtn').hidden = true;
+    return true;
+  } catch (err) {
+    stream = null; $('#micBtn').hidden = false;
+    return false;
+  }
+}
 async function start() {
   ctx = new (window.AudioContext || window.webkitAudioContext)();
   await ctx.resume();
   analyserOut = ctx.createAnalyser(); analyserOut.fftSize = 512;
   analyserOut.connect(ctx.destination);
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-    setupListening();
-    say('Fale alguma coisa! 🎤');
-  } catch (err) {
-    say('Sem microfone: só dá para brincar com toques 🐾', 5000);
-  }
-  started = true;
   $('#start').classList.add('hide');
-  renderHud();
+  started = true; renderHud();
+  say((await openMic()) ? 'Fale alguma coisa! 🎤' : 'Sem microfone. Toque no 🎤 para tentar de novo, ou brinque com toques 🐾', 5000);
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if (S.energy <= 0) sleepNow(true);
-  else if (dailyReady()) setTimeout(() => say('🎁 Tem um presente esperando! Toque na ⭐', 4500), 2500);
+  else if (dailyReady()) setTimeout(() => say('🎁 Tem um presente esperando! Toque na ⭐', 4500), 5500);
 }
+$('#micBtn').addEventListener('click', async () => {
+  if (!started) return;
+  say((await openMic()) ? 'Fale alguma coisa! 🎤' : 'Libere o microfone nas configurações do navegador e toque de novo 🔒', 5000);
+});
 $('#startBtn').addEventListener('click', start);
 
 /* ================= toques no gato ================= */
@@ -524,6 +571,7 @@ $('#gameBtn').addEventListener('click', () => {
   openPanel('Brincar 🎮', GAMES.map(g => ({ e: g.e, n: g.n, sub: 'jogar', fn: () => { closePanel(); playGame(g); } })));
 });
 function playGame(G) {
+  playing = true;
   const g = $('#game'); g.style.background = G.bg; $('#gtip').textContent = G.tip; g.classList.add('on');
   let score = 0, left = 20;
   const upd = () => { $('#gscore').textContent = G.a + ' ' + score; $('#gtime').textContent = left; };
@@ -548,7 +596,7 @@ function playGame(G) {
     if (left <= 0) {
       clearInterval(sp); clearInterval(tm);
       g.querySelectorAll('.fish').forEach(x => x.remove());
-      g.classList.remove('on');
+      g.classList.remove('on'); playing = false; deafUntil = performance.now() + 400;
       S.coins += score; S.fun = clamp(S.fun + score * 3); S.energy = clamp(S.energy - 10); S.st.games++;
       if (score >= 15) confetti(40);
       say(`Você ganhou ${score} 🪙!`); addXp(Math.max(3, score >> 1));
@@ -561,14 +609,14 @@ const yarn = $('#yarn');
 yarn.addEventListener('pointerdown', e => {
   e.stopPropagation();
   if (!guard() || yarn.dataset.r) return;
-  yarn.dataset.r = 1;
+  yarn.dataset.r = 1; playing = true;
   const dx = Math.min(innerWidth * 0.6, 240);
   cat.classList.add('listen');
   [0, 300, 600, 900, 1200].forEach((t, i) => setTimeout(() => blip(500 + i * 90, 0.07, 'triangle', 0.15), t));
   const an = yarn.animate([{ transform: 'translateX(0) rotate(0)' }, { transform: `translateX(${dx}px) rotate(540deg)` }, { transform: 'translateX(0) rotate(1080deg)' }],
     { duration: 1800, easing: 'ease-in-out' });
   an.onfinish = () => {
-    delete yarn.dataset.r; cat.classList.remove('listen');
+    delete yarn.dataset.r; playing = false; deafUntil = performance.now() + 400; cat.classList.remove('listen');
     S.fun = clamp(S.fun + 8); fx('😸', innerWidth / 2, innerHeight * 0.35); laugh(); addXp(1);
   };
 });
@@ -611,7 +659,16 @@ setInterval(() => {
   renderHud(); save();
 }, 2000);
 
-document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+const mic = on => stream && stream.getTracks().forEach(t => { t.enabled = on; });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { save(); mic(false); if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {}); }
+  else if (ctx) { // volta do bloqueio de tela/ligação: reativa o áudio e destrava o gato
+    ctx.resume().catch(() => {}); mic(true);
+    if (busy && !talking) busy = false;
+  }
+});
+// iOS pode "interromper" o áudio; toda vez que o usuário toca, tentamos retomar
+document.addEventListener('pointerdown', () => { if (ctx && ctx.state !== 'running' && !document.hidden) ctx.resume().catch(() => {}); }, true);
 
 renderHud();
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {

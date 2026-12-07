@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=5">
 <meta name="theme-color" content="#ffb347">
 <title>Gatinho Falante</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -43,7 +43,13 @@
   #msg{position:fixed;z-index:3;top:calc(58px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:#fff;padding:9px 18px;border-radius:22px;font-size:15px;font-weight:600;color:#4a2c00;box-shadow:0 3px 10px rgba(0,0,0,.2);opacity:0;transition:opacity .3s;pointer-events:none;max-width:90vw;text-align:center}
   #msg.on{opacity:1}
   #food{position:fixed;z-index:2;font-size:52px;left:50%;top:-70px;margin-left:-26px;pointer-events:none}
-  #start{position:fixed;inset:0;background:rgba(40,20,0,.55);display:flex;align-items:center;justify-content:center;z-index:9}
+  #start{position:fixed;inset:0;background:rgba(40,20,0,.55);display:flex;align-items:center;justify-content:center;z-index:9;padding:16px;overflow:auto}
+  #startBox{display:flex;flex-direction:column;align-items:center;gap:14px;max-width:340px;margin:auto}
+  #parents{background:#fff8ea;border-radius:18px;padding:12px 14px;font-size:13px;line-height:1.4;color:#5a3500;text-align:left;user-select:text;-webkit-user-select:text}
+  #parents a{color:#9a5a00;font-weight:700}
+  #installBtn,#iosTip{background:#fff;border-radius:14px;padding:10px 14px;font-size:14px;font-weight:700;color:#5a3500;border:0;text-align:center;line-height:1.35}
+  #installBtn{cursor:pointer;box-shadow:0 3px 0 #c97a14}
+  #micBtn[hidden]{display:none}
   #start button{font-size:22px;padding:18px 28px;border:3px solid #fff;border-radius:20px;background:linear-gradient(#ffd98a,#ffb347);color:#3a2200;font-weight:700;cursor:pointer;box-shadow:0 5px 0 #c97a14}
   #start.hide{display:none}
 
@@ -104,7 +110,7 @@
 </style>
 </head>
 <body>
-<div id="msg"></div>
+<div id="msg" role="status" aria-live="polite"></div>
 <div id="food">🥛</div>
 <div id="hud">
   <div class="stat">🍗<i><b id="b_food"></b></i></div>
@@ -117,7 +123,12 @@
 <div id="night"></div>
 <div id="panel"><div id="sheet"></div></div>
 <div id="game"><div id="ghud"><span id="gscore">🐟 0</span><span id="gtime">20</span></div><div id="gtip">Toque nos peixes!</div></div>
-<div id="start"><button id="startBtn">🐱 Toque para acordar o gatinho</button></div>
+<div id="start"><div id="startBox">
+  <button id="startBtn">🐱 Toque para acordar o gatinho</button>
+  <div id="parents"><b>👨‍👩‍👧 Para os pais:</b> o gatinho usa o microfone só para repetir o que a criança fala. O som é processado <b>dentro do aparelho</b>: nada é gravado, enviado ou guardado. Sem anúncios, sem compras e sem cadastro. <a href="privacidade.html">Política de privacidade</a></div>
+  <button id="installBtn" hidden>📲 Instalar na tela inicial</button>
+  <div id="iosTip" hidden>No iPhone: toque em <b>Compartilhar</b> ⬆️ e depois em <b>Adicionar à Tela de Início</b> para guardar o gatinho 🐱</div>
+</div></div>
 
 <!-- cenário -->
 <svg id="room" viewBox="0 0 400 800" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -260,6 +271,7 @@
   <button class="act" id="shopBtn" title="Loja" aria-label="Loja">🛍️</button>
   <button class="act" id="voiceBtn" title="Voz" aria-label="Trocar voz">🐱</button>
   <button class="act" id="sleepBtn" title="Dormir" aria-label="Dormir">😴</button>
+  <button class="act" id="micBtn" title="Ligar microfone" aria-label="Ligar microfone" hidden>🎤</button>
   <button class="act" id="starBtn" title="Meu gatinho" aria-label="Meu gatinho">⭐</button>
 </div>
 
